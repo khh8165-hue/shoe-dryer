@@ -83,8 +83,6 @@ canvas{width:100%;height:190px;display:block}
 .disabled{opacity:.45;pointer-events:none}
 .log{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--muted);max-height:110px;overflow:auto;white-space:pre-wrap}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
-/* 헤더·연결 버튼 이모지도 흑백으로 */
-h1,.btn{filter:grayscale(1)}
 @media (max-width:480px){
   .temp{font-size:52px}
   .modes{grid-template-columns:repeat(2,1fr)}
@@ -95,7 +93,7 @@ h1,.btn{filter:grayscale(1)}
 <body>
 <div class="wrap">
   <header>
-    <h1>👟 스마트 신발 건조기<small>BLE 원격 제어 · 실시간 온도</small></h1>
+    <h1>스마트 신발 건조기<small>BLE 원격 제어 · 실시간 온도</small></h1>
     <div class="conn"><div id="dot" class="dot"></div><span id="connTxt">연결 안 됨</span></div>
   </header>
 
@@ -107,7 +105,7 @@ h1,.btn{filter:grayscale(1)}
 
   <div class="card">
     <div class="row">
-      <button id="btnConn" class="btn primary">🔵 건조기 연결</button>
+      <button id="btnConn" class="btn primary">건조기 연결</button>
     </div>
   </div>
 
@@ -190,7 +188,7 @@ function setConn(kind, text) {
   $("dot").className = "dot" + (kind ? " " + kind : "");
   $("connTxt").textContent = text;
   $("ctrl").className = kind === "on" ? "" : "disabled";
-  $("btnConn").textContent = kind === "on" ? "연결 끊기" : "🔵 건조기 연결";
+  $("btnConn").textContent = kind === "on" ? "연결 끊기" : "건조기 연결";
 }
 
 /* STATUS 7바이트
