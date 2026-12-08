@@ -142,7 +142,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
     </div>
 
     <div class="card">
-      <div class="legend"><span><i style="background:var(--white)"></i>현재 온도</span><span><i style="background:var(--gray)"></i>목표 온도</span><span style="margin-left:auto">최근 5분</span></div>
+      <div class="legend"><span><i style="background:var(--white)"></i>현재 온도</span><span><i style="background:var(--gray)"></i>목표 온도</span><span style="margin-left:auto" id="elapsed">연결 후 표시</span></div>
       <canvas id="chart"></canvas>
     </div>
   </div>
@@ -171,7 +171,9 @@ var $ = function (id) { return document.getElementById(id); };
 var device = null, cmdChar = null, userDisconnect = false;
 var writeQueue = Promise.resolve();
 var hist = [];
-var HIST_MS = 5 * 60 * 1000;
+var t0 = null;                  /* 그래프 시작 시각 (연결한 순간 = 0분) */
+var MIN_SPAN = 5 * 60 * 1000;   /* 처음에는 0~5분 축, 5분이 넘으면 늘어남 */
+var MAX_POINTS = 3000;          /* 오래 켜도 처음부터 보이도록 점만 솎아냄 */
 var state = null;
 
 function log(msg) {
@@ -249,12 +251,24 @@ function render(s) {
   $("mStop").classList.toggle("sel", s.mode === 0);
 
   var now = Date.now();
+  if (t0 === null) t0 = now;
   hist.push({ t: now, temp: s.temp, target: (s.mode === 1 || s.mode === 2) ? s.target : null });
-  while (hist.length && now - hist[0].t > HIST_MS) hist.shift();
+  if (hist.length > MAX_POINTS) {
+    var last = hist.length - 1;
+    hist = hist.filter(function (p, i) { return i % 2 === 0 || i === last; });
+  }
+  $("elapsed").textContent = "시작 후 " + fmtElapsed(now - t0);
   drawChart();
 }
 
-/* ---------- 그래프 ---------- */
+function fmtElapsed(ms) {
+  var sec = Math.floor(ms / 1000), m = Math.floor(sec / 60);
+  if (m < 1) return sec + "초";
+  if (m < 60) return m + "분";
+  return Math.floor(m / 60) + "시간 " + (m % 60) + "분";
+}
+
+/* ---------- 그래프 (가로축: 연결한 뒤 지난 시간, 0분부터 증가) ---------- */
 function drawChart() {
   var cv = $("chart"), dpr = window.devicePixelRatio || 1;
   var w = cv.clientWidth, h = cv.clientHeight;
@@ -267,10 +281,12 @@ function drawChart() {
   var lo = 20, hi = 70;
   hist.forEach(function (p) { if (p.temp !== null) { lo = Math.min(lo, p.temp - 3); hi = Math.max(hi, p.temp + 3); } });
   var L = 34, R = 8, T = 8, B = 20, now = Date.now();
-  var x = function (t) { return L + (w - L - R) * (1 - (now - t) / HIST_MS); };
+  var start = t0 === null ? now : t0;
+  var span = Math.max(MIN_SPAN, now - start);
+  var x = function (t) { return L + (w - L - R) * (t - start) / span; };
   var y = function (v) { return T + (h - T - B) * (1 - (v - lo) / (hi - lo)); };
 
-  g.font = "11px system-ui"; g.fillStyle = "#8c8c8c"; g.strokeStyle = "#2a2a2a"; g.lineWidth = 1;
+  g.font = "11px system-ui"; g.textAlign = "left"; g.fillStyle = "#8c8c8c"; g.strokeStyle = "#2a2a2a"; g.lineWidth = 1;
   for (var v = Math.ceil(lo / 10) * 10; v <= hi; v += 10) {
     g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v)); g.stroke();
     g.fillText(v + "°", 4, y(v) + 4);
@@ -280,10 +296,16 @@ function drawChart() {
   g.beginPath(); g.moveTo(L, y(CUTOFF)); g.lineTo(w - R, y(CUTOFF)); g.stroke(); g.setLineDash([]);
   g.fillStyle = "#f87171"; g.fillText("차단 58°", w - R - 52, y(CUTOFF) - 4);
   g.fillStyle = "#8c8c8c";
-  ["-5분", "-4분", "-3분", "-2분", "-1분", "지금"].forEach(function (s, i) {
-    var xx = L + (w - L - R) * i / 5;
-    g.fillText(s, Math.min(xx - 10, w - 28), h - 4);
-  });
+  /* 눈금 간격: 칸이 6개 이하가 되도록 1·2·5·10·15·20·30·60분 중에서 고름 */
+  var spanMin = span / 60000, steps = [1, 2, 5, 10, 15, 20, 30, 60, 120], step = steps[steps.length - 1];
+  for (var k = 0; k < steps.length; k++) { if (spanMin / steps[k] <= 6) { step = steps[k]; break; } }
+  for (var mm = 0; mm <= spanMin + 1e-9; mm += step) {
+    var xx = x(start + mm * 60000);
+    if (xx < L + 12) { g.textAlign = "left"; g.fillText(mm + "분", L, h - 4); }
+    else if (xx > w - R - 12) { g.textAlign = "right"; g.fillText(mm + "분", w - R, h - 4); }
+    else { g.textAlign = "center"; g.fillText(mm + "분", xx, h - 4); }
+  }
+  g.textAlign = "left";
 
   function line(key, color, dash) {
     g.strokeStyle = color; g.lineWidth = 2.2; g.setLineDash(dash || []);
@@ -350,6 +372,7 @@ $("btnConn").onclick = async function () {
   if (!navigator.bluetooth) { $("noBle").style.display = "block"; return; }
   try {
     userDisconnect = false;
+    hist = []; t0 = null;   /* 새로 연결하면 그래프를 0분부터 다시 시작 */
     device = await navigator.bluetooth.requestDevice({
       filters: [{ services: [SERVICE] }, { namePrefix: "ShoeDryer" }],
       optionalServices: [SERVICE]
